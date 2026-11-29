@@ -5,7 +5,7 @@ Fast, offline file conversion for Windows, right where your files already are.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
-[![Version: 0.3.1](https://img.shields.io/badge/version-0.3.1-7C5CFF)](https://github.com/Niro54321/Spinvert/releases/latest)
+[![Version: 0.3.2](https://img.shields.io/badge/version-0.3.2-7C5CFF)](https://github.com/Niro54321/Spinvert/releases/latest)
 ![Offline: 100%](https://img.shields.io/badge/uploads-none-success)
 
 ---
@@ -84,7 +84,8 @@ Press **Ctrl+Alt+S** anywhere (or *Take a screenshot* in the tray menu, or the
 **Screenshot** button). To use other keys, open Settings, click the shortcut and press
 the keys you want (F9, Shift+F1, Print Screen...); Spinvert tells you at once if
 another app on your PC already has them. Drag to capture an area, or just click to take the whole
-screen; Esc cancels. The picture opens in the same layer editor as Annotate,
+screen; Esc cancels. Then press **✓** (or Enter) to keep the area, or **✗** (or Esc)
+to choose again. The picture opens in the same layer editor as Annotate,
 starting on **Blur**: blur or pixelate anything private, type text in Arabic or
 English with any font installed on your PC, add arrows, boxes, numbers. Then
 **Copy** (Ctrl+C) puts it on the clipboard without saving a file, or **Save…**
@@ -118,7 +119,7 @@ Ideas added on top of the original, from what users of file converters ask for:
 
 ## Install
 
-**[Download Spinvert-Setup-0.3.1.exe](https://github.com/Niro54321/Spinvert/releases/latest)**
+**[Download Spinvert-Setup-0.3.2.exe](https://github.com/Niro54321/Spinvert/releases/latest)**
 from the latest release and run it. Nothing else to install: Python and every
 library are inside. It installs for your Windows account only, so it needs no
 admin rights, and it can download **FFmpeg** (for audio and video) for you.

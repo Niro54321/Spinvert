@@ -18,13 +18,18 @@ ACCENT = QColor("#7C5CFF")
 
 
 class SnipOverlay(QWidget):
-    """One frozen screen. Drag to choose an area; a click takes all of it."""
+    """One frozen screen. Drag to choose an area; a click takes all of it. Then
+    ✓ keeps the choice and ✗ lets the user choose again."""
 
-    def __init__(self, screen, shot: QPixmap, done):
+    BUTTON = 40  # diameter of the ✓ and ✗ buttons
+
+    def __init__(self, screen, shot: QPixmap, done, started=None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.Tool)
-        self.screen_, self.shot, self.done = screen, shot, done
+        self.screen_, self.shot, self.done, self.started = screen, shot, done, started
         self.start = self.end = None
+        self.pending = None  # the chosen area waiting for ✓ or ✗ (None area = whole screen)
+        self.waiting = False
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMouseTracking(True)
         self.setGeometry(screen.geometry())
@@ -34,13 +39,38 @@ class SnipOverlay(QWidget):
             return QRectF()
         return QRectF(self.start, self.end).normalized()
 
+    def reset(self):
+        self.start = self.end = self.pending = None
+        self.waiting = False
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.update()
+
+    def _buttons(self) -> tuple[QRectF, QRectF]:
+        """Where ✓ and ✗ sit: under the area's bottom-right corner, or above it,
+        or inside it when the area fills the screen."""
+        d, gap = self.BUTTON, 10
+        r = self.pending if self.pending is not None else QRectF(self.rect())
+        if self.pending is None:  # whole screen: in the middle
+            y, right = self.height() / 2 - d / 2, self.width() / 2 + d + gap / 2
+        else:
+            y = r.bottom() + gap
+            if y + d > self.height():
+                y = r.top() - gap - d
+            if y < 0:
+                y = r.bottom() - gap - d
+            right = r.right()
+        right = min(max(right, 2 * d + gap + 8), self.width() - 8)
+        ok = QRectF(right - d, y, d, d)
+        no = QRectF(right - 2 * d - gap, y, d, d)
+        return ok, no
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.drawPixmap(self.rect(), self.shot)
         dim = QPainterPath()
         dim.addRect(QRectF(self.rect()))
-        r = self._rect()
+        r = self.pending if self.pending is not None else self._rect()
         if not r.isEmpty():
             hole = QPainterPath()
             hole.addRect(r)
@@ -53,9 +83,31 @@ class SnipOverlay(QWidget):
             ratio = self.shot.width() / max(1, self.width())
             text = f"{round(r.width() * ratio)} × {round(r.height() * ratio)}"
             self._pill(p, text, QPointF(r.left(), max(0.0, r.top() - 34)))
-        hint = "Drag to capture an area  •  Click to capture the whole screen  •  Esc to cancel"
+        if self.waiting:
+            hint = "✓ or Enter to keep it  •  ✗ or Esc to choose again"
+            self._choice(p)
+        else:
+            hint = "Drag to capture an area  •  Click to capture the whole screen  •  Esc to cancel"
         self._pill(p, hint, QPointF(self.width() / 2, 24), centred=True)
         p.end()
+
+    def _choice(self, p: QPainter):
+        ok, no = self._buttons()
+        for box, fill in ((ok, QColor(34, 160, 90, 235)), (no, QColor(22, 22, 30, 225))):
+            p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+            p.setBrush(fill)
+            p.drawEllipse(box)
+        pen = QPen(QColor("white"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        c, s = ok.center(), ok.width() / 40
+        tick = QPainterPath(QPointF(c.x() - 9 * s, c.y() + 1 * s))
+        tick.lineTo(c.x() - 3 * s, c.y() + 7 * s)
+        tick.lineTo(c.x() + 9 * s, c.y() - 6 * s)
+        p.drawPath(tick)
+        c, k = no.center(), 7 * no.width() / 40
+        p.drawLine(QPointF(c.x() - k, c.y() - k), QPointF(c.x() + k, c.y() + k))
+        p.drawLine(QPointF(c.x() - k, c.y() + k), QPointF(c.x() + k, c.y() - k))
 
     def _pill(self, p: QPainter, text: str, at: QPointF, centred: bool = False):
         font = QFont("Segoe UI")
@@ -71,29 +123,55 @@ class SnipOverlay(QWidget):
         p.setPen(QColor("white"))
         p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
+    def _keep(self):
+        self.done(self, self.pending)
+
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.RightButton:
             self.done(None, None)
             return
+        if self.waiting:
+            ok, no = self._buttons()
+            if ok.contains(e.position()):
+                self._keep()
+                return
+            if no.contains(e.position()):
+                self.reset()
+                return
+            self.reset()  # pressing anywhere else starts a new area
+        if self.started:
+            self.started(self)
         self.start = self.end = e.position()
         self.update()
 
     def mouseMoveEvent(self, e):
-        if self.start is not None:
+        if self.waiting:
+            ok, no = self._buttons()
+            over = ok.contains(e.position()) or no.contains(e.position())
+            self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.CrossCursor)
+        elif self.start is not None:
             self.end = e.position()
             self.update()
 
     def mouseReleaseEvent(self, e):
-        if self.start is None:
+        if self.start is None or self.waiting:
             return
         r = self._rect()
-        self.done(self, None if r.width() < 6 or r.height() < 6 else r)
+        self.pending = None if r.width() < 6 or r.height() < 6 else r
+        self.waiting = True
+        self.update()
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
-            self.done(None, None)
+            if self.waiting:
+                self.reset()
+            else:
+                self.done(None, None)
         elif e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.done(self, None)
+            if self.waiting:
+                self._keep()
+            else:
+                self.done(self, None)
 
 
 class Snipper:
@@ -106,7 +184,7 @@ class Snipper:
     def start(self):
         shots = [(screen, screen.grabWindow(0)) for screen in QGuiApplication.screens()]
         for screen, shot in shots:
-            overlay = SnipOverlay(screen, shot, self._done)
+            overlay = SnipOverlay(screen, shot, self._done, self._started)
             overlay.show()
             self.overlays.append(overlay)
         under = QGuiApplication.screenAt(QGuiApplication.primaryScreen().geometry().center())
@@ -114,6 +192,12 @@ class Snipper:
             if overlay.screen_ is under or len(self.overlays) == 1:
                 overlay.activateWindow()
                 overlay.setFocus()
+
+    def _started(self, overlay):
+        """A new area on one screen clears a choice left waiting on another."""
+        for o in self.overlays:
+            if o is not overlay and (o.waiting or o.start is not None):
+                o.reset()
 
     def _done(self, overlay, rect):
         image = None
