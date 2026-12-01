@@ -163,6 +163,8 @@ class SettingsDialog(QDialog):
         self.startup.setChecked(system.startup_enabled())
         self.sendto = QCheckBox("Add Spinvert to the right-click \"Send to\" menu")
         self.sendto.setChecked(system.sendto_enabled())
+        self.check_updates = QCheckBox("Tell me when a new version is out")
+        self.check_updates.setChecked(s.check_updates)
         engines = controller.engines
         engine_row = QHBoxLayout()
         engine_row.setSpacing(6)
@@ -187,7 +189,7 @@ class SettingsDialog(QDialog):
                 ("Screenshots", [("Shortcut", shortcut_row), ("", self.shortcut.note),
                                  ("Share server", share_row)]),
                 ("Quality", [("JPG and WebP", quality_row), ("Video", self.video_quality)]),
-                ("System", [("FFmpeg", ffmpeg_row), ("", self.startup), ("", self.sendto),
+                ("System", [("FFmpeg", ffmpeg_row), ("", self.startup), ("", self.sendto), ("", self.check_updates),
                             ("Engines", engines_box)])):
             heading = QLabel(title.upper())
             heading.setProperty("section", True)
@@ -306,6 +308,7 @@ class SettingsDialog(QDialog):
         s.image_quality = self.image_quality.value()
         s.video_quality = self.video_quality.currentData()
         s.ffmpeg_path = self.ffmpeg.text().strip()
+        s.check_updates = self.check_updates.isChecked()
         s.save()
         try:
             if self.startup.isChecked() != system.startup_enabled():

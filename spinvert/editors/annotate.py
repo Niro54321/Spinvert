@@ -15,7 +15,7 @@ import math
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen,
                            QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QFontComboBox, QHBoxLayout, QListView,
                                QListWidget, QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea,
@@ -31,7 +31,49 @@ PALETTE = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#0A84FF", "#7C5CFF", "#F
 DRAW_TOOLS = ("arrow", "line", "rect", "ellipse", "magnify")
 # Segoe Fluent Icons glyphs for the tools
 TOOL_GLYPHS = {"select": "\uE8B0", "arrow": "\uE72A", "rect": "\uE739", "ellipse": "\uEA3A", "line": "\uE738",
-               "pen": "\uE70F", "highlight": "\uE7E6", "blur": "\uE8B3", "text": "\uE8D2", "magnify": "\uE8A3"}
+               "pen": "\uE70F", "highlight": "\uE7E6", "eraser": "\uE75C", "blur": "\uE8B3", "text": "\uE8D2",
+               "magnify": "\uE8A3"}
+INK = ("pen", "highlight")  # free-hand lines, the ones the eraser rubs out
+
+
+def glyph_cursor(glyph: str, hot: tuple[float, float]) -> QCursor:
+    """A Segoe Fluent Icons glyph as the mouse pointer, white with a dark outline
+    so it shows on any picture. hot is the tip, as a fraction of the glyph box."""
+    from spinvert.theme import icon_font
+
+    size = 26
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setFont(icon_font(20))
+    path = QPainterPath()
+    path.addText(0, 0, icon_font(20), glyph)
+    box = path.boundingRect()
+    path.translate((size - box.width()) / 2 - box.left(), (size - box.height()) / 2 - box.top())
+    p.setPen(QPen(QColor(0, 0, 0, 200), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.drawPath(path)
+    p.fillPath(path, QColor("white"))
+    p.end()
+    return QCursor(pm, round(hot[0] * size), round(hot[1] * size))
+
+
+def ring_cursor(radius: float) -> QCursor:
+    """A circle the size of the eraser."""
+    r = max(3, round(radius))
+    size = 2 * r + 4
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(0, 0, 0, 170), 3))
+    p.drawEllipse(QRectF(2, 2, 2 * r, 2 * r))
+    p.setPen(QPen(QColor("white"), 1.4))
+    p.setBrush(QColor(255, 255, 255, 40))
+    p.drawEllipse(QRectF(2, 2, 2 * r, 2 * r))
+    p.end()
+    return QCursor(pm, size // 2, size // 2)
 
 
 def number_icon(size: int = 20) -> QIcon:
@@ -49,7 +91,7 @@ def number_icon(size: int = 20) -> QIcon:
     p.end()
     return QIcon(pm)
 TOOLS = [("select", "Select"), ("arrow", "Arrow"), ("rect", "Box"), ("ellipse", "Circle"), ("line", "Line"),
-         ("pen", "Pen"), ("highlight", "Highlight"), ("blur", "Blur"), ("text", "Text"), ("number", "Number"),
+         ("pen", "Pen"), ("highlight", "Highlight"), ("eraser", "Eraser"), ("blur", "Blur"), ("text", "Text"), ("number", "Number"),
          ("magnify", "Magnifier")]
 
 
@@ -298,7 +340,8 @@ class LayerCanvas(QWidget):
         L.paint_all(p, self.visible(), self.W, self.H, self.image, skip=self.editing)
         p.restore()
         layer = self.current
-        if layer and self.editing != layer["id"]:
+        drawing = bool(self._mode) and self._mode[0] == "draw"
+        if layer and self.editing != layer["id"] and not drawing:
             self._paint_selection(p, layer)
         p.end()
 
@@ -348,6 +391,11 @@ class LayerCanvas(QWidget):
             hit = self._hit(pos)
             self.select(hit["id"] if hit else None)
             return
+        if self.tool == "eraser":
+            self.select(None)
+            self._mode = ("erase",)
+            self._erase(pos)
+            return
         handle = self._handle_at(pos)
         if handle:
             self._mode = ("handle", handle, nx, ny, copy.deepcopy(self.current))
@@ -379,17 +427,73 @@ class LayerCanvas(QWidget):
         self.select(layer["id"])
         self._mode = ("draw", nx, ny)
 
+    def _tool_cursor(self) -> QCursor:
+        if self.tool == "eraser":
+            return ring_cursor(self.style_for("eraser").get("width", 12))
+        if self.tool == "highlight":
+            return glyph_cursor("\uE7E6", (0.38, 0.9))
+        return glyph_cursor("\uE70F", (0.12, 0.88))  # the pen's tip, bottom left
+
+    def _erase(self, pos: QPointF):
+        """Rub out the parts of pen and highlighter lines under the eraser; a line
+        cut in the middle becomes two lines."""
+        W, H = self.W, self.H
+        centre = self.to_img(pos)
+        radius = self.style_for("eraser").get("width", 12) / self._scale()
+        kept, changed = [], False
+        for layer in self.layers:
+            if layer["type"] not in INK or layer not in self.visible() or len(layer["points"]) < 1:
+                kept.append(layer)
+                continue
+            reach = radius + layer.get("width", 6) * L._unit(W, H) * (2 if layer["type"] == "highlight" else 0.5)
+            pts = [QPointF(x * W, y * H) for x, y in layer["points"]]
+            if not any(L._segment_distance(centre, a, b) <= reach for a, b in zip(pts, pts[1:] or pts)):
+                kept.append(layer)
+                continue
+            changed = True
+            step = max(1.0, radius / 3)
+            dense = [pts[0]]
+            for a, b in zip(pts, pts[1:]):  # fill long jumps, so the cut is where the eraser is
+                n = max(1, int(math.hypot(b.x() - a.x(), b.y() - a.y()) / step))
+                dense += [QPointF(a.x() + (b.x() - a.x()) * i / n, a.y() + (b.y() - a.y()) * i / n)
+                          for i in range(1, n + 1)]
+            runs, run = [], []
+            for pt in dense:
+                if math.hypot(pt.x() - centre.x(), pt.y() - centre.y()) <= reach:
+                    if len(run) >= 2:
+                        runs.append(run)
+                    run = []
+                else:
+                    run.append(pt)
+            if len(run) >= 2:
+                runs.append(run)
+            for i, run in enumerate(runs):
+                piece = copy.deepcopy(layer)
+                if i:
+                    piece["id"] = L.new(layer["type"])["id"]
+                piece["points"] = [[pt.x() / W, pt.y() / H] for pt in run]
+                kept.append(piece)
+        if changed:
+            self.layers[:] = kept
+            self.edited.emit()
+            self.update()
+
     def mouseMoveEvent(self, e):
         pos = e.position()
         img = self.to_img(pos)
         nx, ny = img.x() / self.W, img.y() / self.H
         if not self._mode:
-            if self._handle_at(pos):
+            if self.tool in (*INK, "eraser"):
+                self.setCursor(self._tool_cursor())
+            elif self._handle_at(pos):
                 self.setCursor(Qt.CursorShape.SizeFDiagCursor)
             elif self._hit(pos):
                 self.setCursor(Qt.CursorShape.SizeAllCursor)
             else:
                 self.setCursor(Qt.CursorShape.ArrowCursor if self.tool == "select" else Qt.CursorShape.CrossCursor)
+            return
+        if self._mode[0] == "erase":
+            self._erase(pos)
             return
         layer = self.current
         if layer is None:
@@ -432,9 +536,13 @@ class LayerCanvas(QWidget):
                 if tiny:
                     self.layers.remove(layer)
                     self.select(None)
+                elif layer["type"] in INK:  # keep drawing: no box around every line
+                    self.select(None)
         if self._mode:
             self._mode = None
             self.commit()
+            if self.tool in (*INK, "eraser"):
+                self.setCursor(self._tool_cursor())
 
     def mouseDoubleClickEvent(self, e):
         hit = self._hit(e.position())
@@ -671,14 +779,15 @@ class Properties(QWidget):
         self.title.setText(("Selected: " + L.name(self.canvas.current)) if self.canvas.current
                            else f"New {L.NAMES.get(kind, kind).lower()}")
         self.colors.select(t.get("color", "#FF3B30"))
-        self.colors.setVisible(kind != "blur")
-        self.opacity.setVisible(kind != "blur")
+        self.colors.setVisible(kind not in ("blur", "eraser"))
+        self.opacity.setVisible(kind not in ("blur", "eraser"))
         self.blur_style.setVisible(kind == "blur")
         self.blur_strength.setVisible(kind == "blur")
         if kind == "blur":
             self.blur_style.set(t.get("style", "blur"))
             self.blur_strength.set(t.get("strength", 60), quiet=True)
-        self.width_row.setVisible(kind in ("arrow", "line", "rect", "ellipse", "pen", "highlight"))
+        self.width_row.setVisible(kind in ("arrow", "line", "rect", "ellipse", "pen", "highlight", "eraser"))
+        self.width_row.name.setText("Size" if kind == "eraser" else "Thickness")
         self.width_row.set(t.get("width", 6), quiet=True)
         self.size_row.setVisible(kind == "number")
         self.size_row.set(t.get("size", 26), quiet=True)
@@ -759,6 +868,7 @@ class AnnotateDialog(GlassDialog):
     def _tool(self, key):
         self.canvas.finish_text()
         self.canvas.tool = key
+        self.canvas.unsetCursor()
         if key != "select":
             self.canvas.select(None)
         self.props.load()

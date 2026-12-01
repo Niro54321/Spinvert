@@ -25,6 +25,7 @@ class Settings:
     share_server: str = ""  # empty: Spinvert's own share server
     share_agreed: bool = False  # said yes to "anyone with the link can see it"
     welcomed: bool = False
+    check_updates: bool = True  # once a day, ask GitHub whether a newer Spinvert is out
 
     @property
     def crf(self) -> int:

@@ -51,11 +51,18 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "winget.exe"; Parameters: "install --id Gyan.FFmpeg --exact --source winget --silent --accept-package-agreements --accept-source-agreements"; StatusMsg: "Downloading FFmpeg for audio and video..."; Tasks: ffmpeg; Flags: runhidden waituntilterminated
 Filename: "{app}\Spinvert.exe"; Description: "Start Spinvert now"; Flags: nowait postinstall skipifsilent
+; an update from inside Spinvert runs quietly with /RESTARTSPINVERT=1: start it again afterwards
+Filename: "{app}\Spinvert.exe"; Flags: nowait runasoriginaluser; Check: RestartAfterUpdate
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM Spinvert.exe /F"; Flags: runhidden; RunOnceId: "StopSpinvert"
 
 [Code]
+function RestartAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:RESTARTSPINVERT|0}') = '1';
+end;
+
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 

@@ -58,6 +58,7 @@ class Controller(QObject):
         self._build_tray()
         self.watcher.start()
         self.refresh_shortcut()
+        self._start_update_checks()
         if not self.hotkey.registered:
             self.tray.showMessage(APP_NAME, f"Another app already uses {self.hotkey.text}, so screenshots "
                                   "need another shortcut. Pick one in Settings.",
@@ -88,18 +89,81 @@ class Controller(QObject):
             if slot == self.take_screenshot:
                 self.shot_action = action
         menu.addSeparator()
+        self.update_action = QAction("Check for updates", menu)
+        self.update_action.triggered.connect(self._update_clicked)
+        menu.addAction(self.update_action)
         quit_action = QAction("Quit", menu)
         quit_action.triggered.connect(self.quit)
         menu.addAction(quit_action)
         self.menu = menu
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_activated)
+        self.tray.messageClicked.connect(self._message_clicked)
         self.tray.show()
 
     def _tray_activated(self, reason):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger,
                       QSystemTrayIcon.ActivationReason.DoubleClick):
             self.show_drop_window()
+
+    # updates
+
+    def _start_update_checks(self):
+        from spinvert.updates import DAY_MS, Updater
+
+        self.update_release = None
+        self.update_offered = False  # the last notice was "an update is out"
+        self.updater = Updater(self)
+        self.updater.found.connect(self._update_found)
+        self.updater.latest.connect(lambda: self.tray.showMessage(
+            APP_NAME, f"You have the latest version ({__version__}).", app_icon(), 4000))
+        self.updater.failed.connect(self._update_failed)
+        self.updater.downloaded.connect(self._install_update)
+        self.update_timer = QTimer(self)
+        self.update_timer.setInterval(DAY_MS)
+        self.update_timer.timeout.connect(self._auto_check)
+        self.update_timer.start()
+        QTimer.singleShot(15000, self._auto_check)  # after start-up has settled
+
+    def _auto_check(self):
+        if self.settings.check_updates and self.update_release is None:
+            self.updater.check()
+
+    def _update_found(self, release: dict):
+        first = self.update_release is None or self.update_release["version"] != release["version"]
+        self.update_release = release
+        self.update_action.setText(f"Update to Spinvert {release['version']}…")
+        if first:
+            self.update_offered = True
+            self.tray.showMessage(f"Spinvert {release['version']} is out",
+                                  "Click here to update. It takes a few seconds and keeps your settings.",
+                                  app_icon(), 15000)
+
+    def _update_clicked(self):
+        if self.update_release is None:
+            self.updater.check(by_hand=True)
+        else:
+            self._download_update()
+
+    def _message_clicked(self):
+        if self.update_offered and self.update_release is not None:
+            self._download_update()
+
+    def _download_update(self):
+        self.update_offered = False
+        self.update_action.setEnabled(False)
+        self.tray.showMessage(APP_NAME, f"Downloading Spinvert {self.update_release['version']}…", app_icon(), 4000)
+        self.updater.fetch(self.update_release)
+
+    def _update_failed(self, text: str):
+        self.update_action.setEnabled(True)
+        self.tray.showMessage(APP_NAME, text, QSystemTrayIcon.MessageIcon.Warning, 6000)
+
+    def _install_update(self, path):
+        from spinvert.updates import run_installer
+
+        run_installer(path)
+        self.quit()  # the installer replaces the files, then starts Spinvert again
 
     def show_drop_window(self):
         if not self.drop_window.isVisible():

@@ -20,7 +20,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPain
 
 NAMES = {"arrow": "Arrow", "line": "Line", "rect": "Box", "ellipse": "Circle", "pen": "Pen",
          "highlight": "Highlight", "text": "Text", "number": "Number", "magnify": "Magnifier",
-         "image": "Picture", "blur": "Blur"}
+         "image": "Picture", "blur": "Blur", "eraser": "Eraser"}
 
 TEXT_DEFAULTS = {"font": "Segoe UI", "size": 55, "bold": True, "italic": False, "align": "auto",
                  "bg": {"on": False, "color": "#111114", "opacity": 85, "padding": 35, "radius": 35},
@@ -40,6 +40,8 @@ def new(kind: str, **fields) -> dict:
         layer.update(color="#FFCC00", width=8)
     elif kind == "blur":
         layer.update(style="blur", strength=60)
+    elif kind == "eraser":  # not a layer: its width is the eraser's radius on screen
+        layer.update(width=12)
     layer.update(copy.deepcopy(fields))
     return layer
 

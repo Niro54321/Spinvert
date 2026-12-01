@@ -5,7 +5,7 @@ Fast, offline file conversion for Windows, right where your files already are.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform: Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
-[![Version: 0.4.0](https://img.shields.io/badge/version-0.4.0-7C5CFF)](https://github.com/Niro54321/Spinvert/releases/latest)
+[![Version: 0.5.0](https://img.shields.io/badge/version-0.5.0-7C5CFF)](https://github.com/Niro54321/Spinvert/releases/latest)
 ![Offline: 100%](https://img.shields.io/badge/uploads-none-success)
 
 ---
@@ -88,7 +88,7 @@ screen; Esc cancels. Then press **Copy** (or Ctrl+C) to put the picture on the
 clipboard right away, **✓** (or Enter) to open it in the editor, or **✗** (or Esc)
 to choose again. The editor is the same layer editor as Annotate,
 starting on **Blur**: blur or pixelate anything private, type text in Arabic or
-English with any font installed on your PC, add arrows, boxes, numbers. Then
+English with any font installed on your PC, add arrows, boxes, numbers, draw with the pen and rub it out with the eraser. Then
 **Copy** (Ctrl+C) puts it on the clipboard without saving a file, or **Save…**
 (Ctrl+S) writes a PNG or JPG to *Pictures\Spinvert Screenshots*.
 
@@ -120,7 +120,7 @@ Ideas added on top of the original, from what users of file converters ask for:
 
 ## Install
 
-**[Download Spinvert-Setup-0.4.0.exe](https://github.com/Niro54321/Spinvert/releases/latest)**
+**[Download Spinvert-Setup-0.5.0.exe](https://github.com/Niro54321/Spinvert/releases/latest)**
 from the latest release and run it. Nothing else to install: Python and every
 library are inside. It installs for your Windows account only, so it needs no
 admin rights, and it can download **FFmpeg** (for audio and video) for you.
@@ -151,7 +151,10 @@ Word, documents still convert to PDF with Spinvert's own writer.
   that picture, goes to Spinvert's share server (a Cloudflare Worker, code in
   [`server/`](server/)), which keeps no account, name or log of who uploaded it.
 - No account, no sign-in, no telemetry. Spinvert connects to the internet only
-  when you press Share link.
+  when you press Share link, and once a day to ask GitHub whether a newer
+  Spinvert is out (it sends nothing about you or your files; turn it off in
+  Settings). When one is, a notice by the clock offers to install it; the
+  installer is checked against the SHA-256 GitHub lists for it.
 - To spot the drag, Spinvert checks the state of the mouse button and of
   Shift, Ctrl, Alt and Esc a few dozen times a second. It does not record
   keystrokes and installs no keyboard hooks.
@@ -166,7 +169,8 @@ Word, documents still convert to PDF with Spinvert's own writer.
 - [x] **v0.1, Convert and Tools**: both wheels, every format in the table above, batch jobs, progress window, tray, settings, Send to, start with Windows
 - [x] **v0.2, More tools**: editors for photos, video, audio and PDF, compress to an exact size, metadata, screenshots, and a one-click installer
 - [ ] **v0.3, Windows touches**: Actions wheel (copy path, move, open in Terminal, share), a real Explorer right-click menu
-- [ ] **v1.0**: a signed installer and automatic updates
+- [x] **v0.5, Updates**: a notice when a new version is out, installed with one click
+- [ ] **v1.0**: a signed installer
 
 ## Development
 
