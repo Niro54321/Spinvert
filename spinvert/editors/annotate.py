@@ -15,21 +15,40 @@ import math
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPainterPath, QPen,
-                           QShortcut)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen,
+                           QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFileDialog, QFontComboBox, QHBoxLayout, QListView,
                                QListWidget, QListWidgetItem, QMenu, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from spinvert import layers as L
-from spinvert.editors.base import (Background, GlassDialog, Segmented, SidePanel, SliderRow, card, label, preview_copy,
-                                   split, to_qimage)
+from spinvert.editors.base import (Background, GlassDialog, Segmented, SidePanel, SliderRow, card, font_icon, label,
+                                   preview_copy, split, to_qimage)
 from spinvert.editors.pickers import Swatches
 
 ACCENT = QColor("#7C5CFF")
 PALETTE = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#0A84FF", "#7C5CFF", "#F472B6", "#FFFFFF", "#111114"]
 DRAW_TOOLS = ("arrow", "line", "rect", "ellipse", "magnify")
-TOOLS = [("select", "↖ Select"), ("arrow", "Arrow"), ("rect", "Box"), ("ellipse", "Circle"), ("line", "Line"),
+# Segoe Fluent Icons glyphs for the tools
+TOOL_GLYPHS = {"select": "\uE8B0", "arrow": "\uE72A", "rect": "\uE739", "ellipse": "\uEA3A", "line": "\uE738",
+               "pen": "\uE70F", "highlight": "\uE7E6", "blur": "\uE8B3", "text": "\uE8D2", "magnify": "\uE8A3"}
+
+
+def number_icon(size: int = 20) -> QIcon:
+    """A numbered step marker: 1 in a ring (no Fluent glyph looks like one)."""
+    from spinvert.theme import ui_font
+
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor("#E4E1EE"), 1.4))
+    p.drawEllipse(QRectF(2, 2, size - 4, size - 4))
+    p.setFont(ui_font(int(size * 0.55), QFont.Weight.DemiBold))
+    p.drawText(QRectF(0, 0, size, size), Qt.AlignmentFlag.AlignCenter, "1")
+    p.end()
+    return QIcon(pm)
+TOOLS = [("select", "Select"), ("arrow", "Arrow"), ("rect", "Box"), ("ellipse", "Circle"), ("line", "Line"),
          ("pen", "Pen"), ("highlight", "Highlight"), ("blur", "Blur"), ("text", "Text"), ("number", "Number"),
          ("magnify", "Magnifier")]
 
@@ -699,9 +718,10 @@ class AnnotateDialog(GlassDialog):
     def __init__(self, image: QImage, title: str = "Annotate", primary: str = "Save copy"):
         super().__init__(title, (1320, 860), primary, minimum=(820, 560))
         self.canvas = LayerCanvas(image)
-        self.tools = Segmented(TOOLS, "select")
+        self.tools = Segmented(TOOLS, "select", glyphs={**TOOL_GLYPHS, "number": number_icon()}, icons_only=True)
         self.tools.changed.connect(self._tool)
-        picture = QPushButton("+ Picture")
+        picture = QPushButton("Picture")
+        picture.setIcon(font_icon("\uEB9F", 15, "#D9D6E6"))
         picture.clicked.connect(self._picture)
         top = QHBoxLayout()
         top.addWidget(self.tools, 1)
@@ -710,19 +730,27 @@ class AnnotateDialog(GlassDialog):
         middle = split(self.canvas, side_panel(self.props))
         self.layer_list = LayerList(self.canvas)
         bottom = QHBoxLayout()
-        bottom.addWidget(label("Layers  (back → front)", bold=True))
+        bottom.addWidget(label("Layers", bold=True))
         bottom.addWidget(self.layer_list, 1)
-        for text, fn in (("◀ Back", lambda: self.canvas.order(-1)), ("Front ▶", lambda: self.canvas.order(1)),
-                         ("Delete", self.canvas.delete)):
+        for text, glyph, tip, fn in (("Back", "\uE74A", "Send the layer back", lambda: self.canvas.order(-1)),
+                                     ("Front", "\uE74B", "Bring the layer to the front",
+                                      lambda: self.canvas.order(1)),
+                                     ("Delete", "\uE74D", "Delete the layer (Del)", self.canvas.delete)):
             b = QPushButton(text)
+            b.setIcon(font_icon(glyph, 14, "#D9D6E6"))
+            b.setToolTip(tip)
             b.clicked.connect(fn)
             bottom.addWidget(b)
         self.body.addLayout(top)
         self.body.addWidget(middle, 1)
         self.body.addLayout(bottom)
-        undo = QPushButton("Undo")
+        undo = QPushButton()
+        undo.setIcon(font_icon("\uE7A7", 15, "#D9D6E6"))
+        undo.setToolTip("Undo (Ctrl+Z)")
         undo.clicked.connect(self.canvas.undo)
-        redo = QPushButton("Redo")
+        redo = QPushButton()
+        redo.setIcon(font_icon("\uE7A6", 15, "#D9D6E6"))
+        redo.setToolTip("Redo (Ctrl+Y)")
         redo.clicked.connect(self.canvas.redo)
         self.footer_left.addWidget(undo)
         self.footer_left.addWidget(redo)
@@ -770,11 +798,15 @@ class ScreenshotDialog(AnnotateDialog):
         self.settings = settings or Settings.load()
         self.action = None
         self.ok_button.setText("Copy")
+        self.ok_button.setIcon(font_icon("\uE8C8", 14, "white"))
         self.ok_button.setToolTip("Copy the picture, without saving a file (Ctrl+C)")
         save = QPushButton("Save…")
+        save.setIcon(font_icon("\uE74E", 14, "#D9D6E6"))
+        save.setToolTip("Save as a PNG or JPG file (Ctrl+S)")
         save.clicked.connect(self._save)
         self.footer.insertWidget(self.footer.count() - 1, save)
         self.share_button = QPushButton("Share link")
+        self.share_button.setIcon(font_icon("\uE72D", 14, "#D9D6E6"))
         self.share_button.clicked.connect(self._share)
         if share.server_for(self.settings):
             self.share_button.setToolTip("Upload the picture and copy a link to it (Ctrl+D)")

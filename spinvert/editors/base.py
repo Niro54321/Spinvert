@@ -10,13 +10,13 @@ from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QColor, QCursor, QFont, QGuiApplication, QIcon, QImage, QPainter,
+from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QPainter,
                            QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QLayout, QLineEdit, QPushButton,
                                QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 from spinvert.glassui import MARGIN, GlassFrame
-from spinvert.theme import ACCENT, app_icon
+from spinvert.theme import ACCENT, app_icon, glyph_icon
 
 ACCENT_COLOR = ACCENT["convert"]
 
@@ -48,13 +48,12 @@ class GlassDialog(QDialog):
         root.setSpacing(10)
         top = QHBoxLayout()
         top.addStretch()
-        self.max_button = self.frame.close_button(self.toggle_maximized)
-        self.max_button.setText("")  # Segoe Fluent Icons: maximize
-        self.max_button.setFont(QFont("Segoe Fluent Icons", 9))
-        self.max_button.setToolTip("Fill the screen (double-click the title)")
+        self.max_button = self.frame.icon_button("", self.toggle_maximized,  # Segoe Fluent Icons: maximize
+                                                 "Fill the screen (double-click the title)")
         top.addWidget(self.max_button)
         top.addWidget(self.frame.close_button(self.reject))
         root.addLayout(top)
+        root.addSpacing(8)
         self.body = QVBoxLayout()
         self.body.setSpacing(10)
         root.addLayout(self.body, 1)
@@ -380,9 +379,9 @@ def parse_time(text: str) -> float | None:
 def label(text: str, muted: bool = False, bold: bool = False) -> QLabel:
     lab = QLabel(text)
     if bold:
-        lab.setStyleSheet("font-weight: 700; font-size: 13px;")
+        lab.setProperty("heading", True)
     elif muted:
-        lab.setStyleSheet("font-size: 12px;")
+        lab.setProperty("muted", True)
     lab.setWordWrap(True)
     return lab
 
@@ -438,29 +437,48 @@ class Segmented(QWidget):
 
     changed = Signal(str)
 
-    def __init__(self, options, current=None, wrap: int = 0):
+    def __init__(self, options, current=None, wrap: int = 0, glyphs: dict | None = None,
+                 icons_only: bool = False):
         super().__init__()
+        self.glyphs = glyphs or {}  # key -> Segoe Fluent Icons glyph (or a ready QIcon)
+        self.icons_only = icons_only  # square icon buttons; the name shows as a tooltip
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.buttons = {}
-        outer = QVBoxLayout(self)
+        bar = QWidget()  # the track the options sit in
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setProperty("segbar", True)
+        rows = QVBoxLayout(bar)
+        rows.setContentsMargins(3, 3, 3, 3)
+        rows.setSpacing(2)
+        outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(6)
+        outer.addWidget(bar, 1 if wrap else 0)
         row = None
         for i, (key, text) in enumerate(options):
             if row is None or (wrap and i % wrap == 0):
                 row = QHBoxLayout()
-                row.setSpacing(6)
-                outer.addLayout(row)
+                row.setSpacing(2)
+                rows.addLayout(row)
             b = QPushButton(text.replace("&", "&&"))  # a lone & would become a keyboard shortcut
             b.setCheckable(True)
+            if key in self.glyphs:
+                glyph = self.glyphs[key]
+                b.setIcon(glyph if isinstance(glyph, QIcon) else
+                          font_icon(glyph, 18 if icons_only else 15, "#E4E1EE"))
+                if icons_only:
+                    b.setText("")
+                    b.setToolTip(text)
+                    b.setIconSize(QSize(20, 20))
+                    b.setFixedSize(38, 34)
+                    b.setProperty("tool", True)
             b.setProperty("segment", True)
             b.clicked.connect(lambda _=False, k=key: self.changed.emit(k))
             self.group.addButton(b)
             self.buttons[key] = b
             row.addWidget(b)
-        if row is not None and not wrap:
-            row.addStretch()
+        if not wrap:
+            outer.addStretch()
         if current is not None and current in self.buttons:
             self.buttons[current].setChecked(True)
 
@@ -994,16 +1012,7 @@ def color_icon(color: str, size: int = 22) -> QPixmap:
 
 
 def font_icon(glyph: str, size: int = 16, color: str = "white") -> QIcon:
-    pm = QPixmap(size + 4, size + 4)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pm)
-    font = QFont("Segoe Fluent Icons")
-    font.setPixelSize(size)
-    p.setFont(font)
-    p.setPen(QColor(color))
-    p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
-    p.end()
-    return QIcon(pm)
+    return glyph_icon(glyph, size, color)
 
 
 def card(widget: QWidget) -> QWidget:

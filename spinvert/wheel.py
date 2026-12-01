@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from spinvert import glass
 from spinvert.catalog import choices_for
-from spinvert.theme import ACCENT, ON_BRIGHT, ON_DARK, annulus, pill_segment, soft_text, thin_pen
+from spinvert.theme import ACCENT, ON_DARK, annulus, pill_segment, soft_text, thin_pen
 from spinvert.watcher import VK, _cursor, _down
 
 SIZE = 380
@@ -162,7 +162,7 @@ class Wheel(QWidget):
                 return
             self.backdrop = glass.Backdrop(piece)
             self.src = self.backdrop.source(rect)
-            self.look = ON_BRIGHT if self.backdrop.brightness(rect) > 0.6 else ON_DARK
+            self.look = ON_DARK
         except Exception:
             self.backdrop = self.src = None
 
@@ -339,8 +339,8 @@ class Wheel(QWidget):
         p.drawPixmap(0, 0, self._base)
         if isinstance(self.hover, int) and self.hover < len(self.choices):
             path, box = self._segments()[self.hover]
-            p.setPen(thin_pen(ACCENT[self.mode], 1.6))
-            p.setBrush(self.look.hover)
+            p.setPen(thin_pen(ACCENT[self.mode].lighter(118), 1.2))
+            p.setBrush(ACCENT[self.mode])
             p.drawPath(path)
             choice = self.choices[self.hover]
             self._label(p, choice.label, box, True, len(self.choices), self.look, choice.icon)

@@ -9,14 +9,16 @@ from __future__ import annotations
 from PIL import Image, ImageDraw, ImageFilter
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QCheckBox, QGraphicsDropShadowEffect, QLabel, QPushButton
+from PySide6.QtWidgets import QPushButton
 
 from spinvert import glass
-from spinvert.theme import ON_BRIGHT, ON_DARK, draw_mark, soft_text, thin_pen
+from spinvert.theme import (FILL, FILL_DOWN, FILL_HOVER, INK, LINE, LINE_STRONG, MUTED, ON_DARK, POPUP, RADIUS,
+                            VIOLET, VIOLET_EDGE, VIOLET_HOVER, VIOLET_SOFT, draw_mark, icon_font,
+                            thin_pen, ui_font)
 from spinvert.util import app_data_dir
 
 MARGIN = 26      # room around the card for its shadow
-RADIUS = 26
+CARD_RADIUS = 18
 HEADER = 52
 
 
@@ -44,70 +46,94 @@ def _icons() -> dict[str, str]:
     return paths
 
 
-def style_sheet(look) -> str:
-    """Glass controls: see-through fills, light edges, a solid primary button."""
+def style_sheet(look=None) -> str:
+    """Every control on the dark ink glass: quiet hairline buttons, a violet
+    primary button, and violet only for what is checked or selected."""
     icons = _icons()
-    dark = look is ON_DARK
-    fg = "white" if dark else "#17171F"
-    fill = "rgba(255,255,255,0.13)" if dark else "rgba(255,255,255,0.58)"
-    hover = "rgba(255,255,255,0.24)" if dark else "rgba(255,255,255,0.85)"
-    edge = "rgba(255,255,255,0.38)" if dark else "rgba(0,0,0,0.14)"
-    primary_bg, primary_fg = ("white", "#16161D") if dark else ("#16161D", "white")
-    groove = "rgba(255,255,255,0.22)" if dark else "rgba(0,0,0,0.12)"
-    track = "rgba(255,255,255,0.85)" if dark else "rgba(22,22,30,0.75)"
-    arrow = icons["arrow-light" if dark else "arrow-dark"]
-    card = "rgba(255,255,255,0.07)" if dark else "rgba(255,255,255,0.42)"
-    card_edge = "rgba(255,255,255,0.18)" if dark else "rgba(0,0,0,0.08)"
+    arrow = icons["arrow-light"]
     return f"""
-        QLabel, QCheckBox {{ color: {fg}; background: transparent; font-size: 13px; }}
-        QPushButton {{ color: {fg}; background: {fill}; border: 1px solid {edge};
-                       border-radius: 15px; padding: 6px 18px; font-weight: 600; }}
-        QPushButton:hover {{ background: {hover}; }}
-        QPushButton[primary="true"] {{ color: {primary_fg}; background: {primary_bg};
-                                       border: 1px solid {primary_bg}; }}
-        QPushButton[round="true"] {{ padding: 0; }}
-        QLineEdit, QComboBox {{ color: {fg}; background: {fill}; border: 1px solid {edge};
-                                border-radius: 12px; padding: 5px 10px; min-height: 20px;
-                                selection-background-color: #7C5CFF; selection-color: white; }}
-        QLineEdit:hover, QComboBox:hover {{ background: {hover}; }}
+        QLabel, QCheckBox {{ color: {INK}; background: transparent; }}
+        QLabel[muted="true"] {{ color: {MUTED}; font-size: 12px; }}
+        QLabel[heading="true"] {{ color: {INK}; font-weight: 600; }}
+        QLabel[chip="true"] {{ color: {MUTED}; background: rgba(255,255,255,0.04); border: 1px solid {LINE};
+                               border-radius: 10px; padding: 2px 9px; font-size: 12px; }}
+        QLabel[chip="true"][on="true"] {{ color: {INK}; }}
+        QLabel[section="true"] {{ color: {MUTED}; font-size: 11px; font-weight: 600;
+                                  letter-spacing: 0.6px; padding-top: 4px; }}
+        QPushButton {{ color: {INK}; background: {FILL}; border: 1px solid {LINE};
+                       border-radius: {RADIUS}px; padding: 6px 14px; font-weight: 500; min-height: 18px; }}
+        QPushButton:hover {{ background: {FILL_HOVER}; border-color: {LINE_STRONG}; }}
+        QPushButton:pressed {{ background: {FILL_DOWN}; }}
+        QPushButton:disabled {{ color: rgba(237,235,245,0.35); background: rgba(255,255,255,0.03);
+                                border-color: rgba(255,255,255,0.05); }}
+        QPushButton:focus {{ outline: none; }}
+        QPushButton[primary="true"] {{ color: white; background: {VIOLET}; border: 1px solid {VIOLET_EDGE};
+                                       font-weight: 600; }}
+        QPushButton[primary="true"]:hover {{ background: {VIOLET_HOVER}; }}
+        QPushButton[primary="true"]:pressed {{ background: #6F4FF0; }}
+        QPushButton[round="true"] {{ padding: 0; border-radius: 8px; background: transparent;
+                                     border: 1px solid transparent; color: {MUTED}; min-height: 0; }}
+        QPushButton[round="true"]:hover {{ background: {FILL_HOVER}; color: {INK}; }}
+        QPushButton[round="true"][close="true"]:hover {{ background: rgba(255,107,122,0.85); color: white; }}
+        QPushButton[segment="true"] {{ padding: 5px 11px; border-radius: 8px; font-weight: 500;
+                                       color: rgba(237,235,245,0.80); background: transparent;
+                                       border: 1px solid transparent; }}
+        QPushButton[segment="true"]:hover {{ color: {INK}; background: {FILL_HOVER}; }}
+        QPushButton[segment="true"]:checked {{ color: white; background: {VIOLET_SOFT};
+                                               border: 1px solid {VIOLET_EDGE}; }}
+        QPushButton[tool="true"] {{ padding: 0; border-radius: 8px; }}
+        QWidget[segbar="true"] {{ background: rgba(0,0,0,0.22); border: 1px solid {LINE}; border-radius: 11px; }}
+        QPushButton[swatch="true"] {{ padding: 0; border-radius: 13px; border: 2px solid {LINE_STRONG}; }}
+        QPushButton[swatch="true"]:checked {{ border: 3px solid {VIOLET}; }}
+        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit[field="true"] {{
+            color: {INK}; background: rgba(0,0,0,0.22); border: 1px solid {LINE};
+            border-radius: {RADIUS}px; padding: 5px 10px; min-height: 20px;
+            selection-background-color: {VIOLET}; selection-color: white; }}
+        QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: {LINE_STRONG}; }}
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {VIOLET_EDGE}; }}
+        QLineEdit:disabled {{ color: {MUTED}; }}
         QComboBox::drop-down {{ border: none; width: 28px; }}
-        QComboBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
-        QComboBox QAbstractItemView {{ color: white; background: #262634; outline: none;
-                                       border: 1px solid rgba(255,255,255,0.2); padding: 4px;
-                                       selection-background-color: #7C5CFF; }}
+        QComboBox::down-arrow {{ image: url({arrow}); width: 11px; height: 11px; }}
+        QComboBox QAbstractItemView {{ color: {INK}; background: {POPUP}; outline: none;
+                                       border: 1px solid {LINE_STRONG}; border-radius: 8px; padding: 4px;
+                                       selection-background-color: {VIOLET_SOFT}; selection-color: white; }}
         QCheckBox {{ spacing: 10px; }}
-        QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 6px;
-                                border: 1px solid {edge}; background: {fill}; }}
-        QCheckBox::indicator:checked {{ background: #7C5CFF; border-color: #7C5CFF;
+        QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px;
+                                border: 1px solid {LINE_STRONG}; background: rgba(0,0,0,0.22); }}
+        QCheckBox::indicator:hover {{ border-color: {VIOLET_EDGE}; }}
+        QCheckBox::indicator:checked {{ background: {VIOLET}; border-color: {VIOLET};
                                         image: url({icons["check"]}); }}
-        QSlider::groove:horizontal {{ height: 6px; border-radius: 3px; background: {groove}; }}
-        QSlider::sub-page:horizontal {{ height: 6px; border-radius: 3px; background: {track}; }}
-        QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -6px 0; border-radius: 9px;
-                                      background: white; border: 1px solid rgba(0,0,0,0.2); }}
-        QToolTip {{ color: white; background: #262634; border: 1px solid rgba(255,255,255,0.2); }}
-        QPushButton[segment="true"] {{ padding: 5px 13px; border-radius: 13px; font-weight: 600; }}
-        QPushButton[segment="true"]:checked {{ color: {primary_fg}; background: {primary_bg};
-                                               border: 1px solid {primary_bg}; }}
-        QPushButton[swatch="true"] {{ padding: 0; border-radius: 13px; border: 2px solid {edge}; }}
-        QPushButton[swatch="true"]:checked {{ border: 3px solid #7C5CFF; }}
-        QWidget[card="true"] {{ background: {card}; border: 1px solid {card_edge}; border-radius: 16px; }}
+        QSlider {{ min-height: 20px; }}
+        QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: rgba(255,255,255,0.12); }}
+        QSlider::sub-page:horizontal {{ height: 4px; border-radius: 2px; background: {VIOLET}; }}
+        QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
+                                      background: white; border: 3px solid {VIOLET}; }}
+        QSlider::handle:horizontal:hover {{ border-color: {VIOLET_HOVER}; }}
+        QToolTip {{ color: {INK}; background: {POPUP}; border: 1px solid {LINE_STRONG}; padding: 4px 6px; }}
+        QMenu {{ color: {INK}; background: {POPUP}; border: 1px solid {LINE_STRONG}; padding: 4px; }}
+        QMenu::item {{ padding: 6px 18px; border-radius: 6px; }}
+        QMenu::item:selected {{ background: {VIOLET_SOFT}; }}
+        QWidget[card="true"] {{ background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07);
+                                border-radius: 12px; }}
         QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
-        QListWidget, QTableWidget {{ color: {fg}; background: {fill}; border: 1px solid {edge};
-                                     border-radius: 12px; padding: 4px; outline: none; }}
-        QListWidget::item:selected, QTableWidget::item:selected {{ background: rgba(124,92,255,0.55);
+        QListWidget, QTableWidget {{ color: {INK}; background: rgba(0,0,0,0.18); border: 1px solid {LINE};
+                                     border-radius: 10px; padding: 4px; outline: none; }}
+        QListWidget::item {{ padding: 3px 6px; border-radius: 6px; }}
+        QListWidget::item:hover {{ background: rgba(255,255,255,0.05); }}
+        QListWidget::item:selected, QTableWidget::item:selected {{ background: {VIOLET_SOFT};
                                                                    color: white; border-radius: 6px; }}
-        QHeaderView::section {{ color: {fg}; background: transparent; border: none; font-weight: 700;
+        QHeaderView::section {{ color: {MUTED}; background: transparent; border: none; font-weight: 600;
                                 padding: 4px; }}
         QTableWidget {{ gridline-color: transparent; }}
-        QSpinBox, QDoubleSpinBox {{ color: {fg}; background: {fill}; border: 1px solid {edge};
-                                    border-radius: 12px; padding: 4px 8px; min-height: 20px; }}
         QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button,
         QDoubleSpinBox::down-button {{ width: 0; border: none; }}
         QScrollBar:vertical {{ width: 8px; background: transparent; margin: 2px; }}
-        QScrollBar::handle:vertical {{ background: {groove}; border-radius: 4px; min-height: 30px; }}
+        QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.14); border-radius: 3px; min-height: 30px; }}
+        QScrollBar::handle:vertical:hover {{ background: rgba(255,255,255,0.24); }}
         QScrollBar:horizontal {{ height: 8px; background: transparent; margin: 2px; }}
-        QScrollBar::handle:horizontal {{ background: {groove}; border-radius: 4px; min-width: 30px; }}
+        QScrollBar::handle:horizontal {{ background: rgba(255,255,255,0.14); border-radius: 3px; min-width: 30px; }}
         QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+        QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
     """
 
 
@@ -115,8 +141,8 @@ def _shadow_image(width: int, height: int) -> QImage:
     """A soft drop shadow for the card, like box-shadow: 0 16px 40px rgba(0,0,0,.28)."""
     mask = Image.new("L", (width, height), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
-        (MARGIN, MARGIN + 10, width - MARGIN, height - MARGIN + 6), RADIUS, fill=72)
-    mask = mask.filter(ImageFilter.GaussianBlur(14))
+        (MARGIN, MARGIN + 8, width - MARGIN, height - MARGIN + 4), CARD_RADIUS, fill=110)
+    mask = mask.filter(ImageFilter.GaussianBlur(13))
     rgba = Image.merge("RGBA", (Image.new("L", mask.size, 0),) * 3 + (mask,))
     return QImage(rgba.tobytes(), width, height, width * 4, QImage.Format.Format_RGBA8888).copy()
 
@@ -153,9 +179,7 @@ class GlassFrame(QObject):
         self.update_look(force=True)
 
     def update_look(self, force: bool = False) -> None:
-        look = ON_DARK
-        if self.backdrop is not None and self.backdrop.brightness(glass.window_rect(self.widget)) > 0.6:
-            look = ON_BRIGHT
+        look = ON_DARK  # one look on any background: the ink glass hides what is behind enough to read
         if force or look is not self.look:
             self.look = look
             self.style_children()
@@ -163,20 +187,21 @@ class GlassFrame(QObject):
         self.widget.update()
 
     def style_children(self) -> None:
-        """Glass style sheet, and a soft shadow under the text of labels and check boxes."""
         self.widget.setStyleSheet(style_sheet(self.look))
-        for child in [*self.widget.findChildren(QLabel), *self.widget.findChildren(QCheckBox)]:
-            effect = QGraphicsDropShadowEffect(child)
-            effect.setBlurRadius(8)
-            effect.setOffset(0, 1)
-            effect.setColor(self.look.text_shadow)
-            child.setGraphicsEffect(effect)
+
+    def icon_button(self, glyph: str, slot, tip: str = "") -> QPushButton:
+        """A small square title-bar button with a Segoe Fluent Icons glyph."""
+        button = QPushButton(glyph)
+        button.setFixedSize(30, 30)
+        button.setFont(icon_font(10))
+        button.setProperty("round", True)
+        button.setToolTip(tip)
+        button.clicked.connect(slot)
+        return button
 
     def close_button(self, slot) -> QPushButton:
-        button = QPushButton("✕")
-        button.setFixedSize(30, 30)
-        button.setProperty("round", True)
-        button.clicked.connect(slot)
+        button = self.icon_button("\uE8BB", slot, "Close")
+        button.setProperty("close", True)
         return button
 
     # events the window forwards
@@ -206,34 +231,34 @@ class GlassFrame(QObject):
 
         card = self.card()
         shape = QPainterPath()
-        shape.addRoundedRect(card, RADIUS, RADIUS)
+        shape.addRoundedRect(card, CARD_RADIUS, CARD_RADIUS)
         p.save()
         p.setClipPath(shape)
         src = self.backdrop.source(glass.window_rect(self.widget)) if self.backdrop else None
         if src is not None:
             p.drawImage(QRectF(self.widget.rect()), self.backdrop.image, src)
+            p.fillPath(shape, look.tint)
         else:
-            p.fillPath(shape, QColor(30, 30, 42, 230))
-        p.fillPath(shape, look.tint)
-        sheen = QLinearGradient(card.topLeft(), card.center())
-        sheen.setColorAt(0.0, QColor(255, 255, 255, look.sheen))
-        sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.fillPath(shape, sheen)
+            p.fillPath(shape, QColor(22, 20, 34))
+        # a faint violet glow from the top, so the glass reads as lit, not grey
+        glow = QLinearGradient(card.topLeft(), QPointF(card.left(), card.top() + 220))
+        glow.setColorAt(0.0, QColor(124, 92, 255, 22))
+        glow.setColorAt(1.0, QColor(124, 92, 255, 0))
+        p.fillPath(shape, glow)
         p.restore()
-        # border, and the bright inset line along the top edge
+        # hairline edge, brighter along the top
         rim = QLinearGradient(card.topLeft(), card.bottomLeft())
-        rim.setColorAt(0.0, QColor(255, 255, 255, look.rim_top))
-        rim.setColorAt(1.0, QColor(255, 255, 255, look.rim_bottom))
+        rim.setColorAt(0.0, QColor(255, 255, 255, 40))
+        rim.setColorAt(0.25, QColor(255, 255, 255, 18))
+        rim.setColorAt(1.0, QColor(255, 255, 255, 12))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(rim, 1.2))
-        p.drawRoundedRect(card.adjusted(0.6, 0.6, -0.6, -0.6), RADIUS, RADIUS)
+        p.setPen(QPen(rim, 1))
+        p.drawRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), CARD_RADIUS, CARD_RADIUS)
         p.setPen(thin_pen(look.outline, 1))
-        p.drawRoundedRect(card.adjusted(-0.5, -0.5, 0.5, 0.5), RADIUS, RADIUS)
+        p.drawRoundedRect(card.adjusted(-0.5, -0.5, 0.5, 0.5), CARD_RADIUS + 0.5, CARD_RADIUS + 0.5)
 
-        draw_mark(p, QRectF(card.left() + 18, card.top() + 15, 24, 24))
-        font = QFont(self.widget.font())
-        font.setPixelSize(16)
-        font.setWeight(QFont.Weight.Bold)
-        p.setFont(font)
-        soft_text(p, QRectF(card.left() + 50, card.top() + 12, card.width() - 110, 30), self.title,
-                  look.text, look.text_shadow, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        draw_mark(p, QRectF(card.left() + 18, card.top() + 17, 20, 20))
+        p.setFont(ui_font(14, QFont.Weight.DemiBold))
+        p.setPen(look.text)
+        p.drawText(QRectF(card.left() + 46, card.top() + 12, card.width() - 110, 30),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.title)

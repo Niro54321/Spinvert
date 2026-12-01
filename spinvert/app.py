@@ -21,7 +21,7 @@ from spinvert.dropwindow import DropWindow
 from spinvert.jobs import JobManager
 from spinvert.progress import ProgressWindow
 from spinvert.settings import Settings
-from spinvert.theme import app_icon
+from spinvert.theme import app_icon, ui_font
 from spinvert.watcher import DragWatcher
 from spinvert.wheel import KEY_NAMES, Wheel
 
@@ -126,8 +126,11 @@ class Controller(QObject):
         QTimer.singleShot(250 if hidden else 0, self._snip)
 
     def _snip(self):
-        self.snipper = Snipper(self._edit_screenshot)
+        self.snipper = Snipper(self._edit_screenshot, self._copied_screenshot)
         self.snipper.start()
+
+    def _copied_screenshot(self):
+        self.tray.showMessage(APP_NAME, "Screenshot copied. Paste it anywhere with Ctrl+V.", app_icon(), 3000)
 
     def _edit_screenshot(self, image):
         from spinvert.editors.annotate import edit_screenshot
@@ -289,6 +292,7 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(app_icon())
+    app.setFont(ui_font())
     if _forward_to_running(args):
         return 0
     mainthread.install()

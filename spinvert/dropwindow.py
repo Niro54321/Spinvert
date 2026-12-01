@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from spinvert import APP_NAME
 from spinvert.glassui import HEADER, MARGIN, GlassFrame
-from spinvert.theme import ACCENT, app_icon, draw_mark, soft_text
+from spinvert.theme import ACCENT, app_icon, draw_mark, glyph_icon as font_icon, ui_font
 from spinvert.wheel import KEY_NAMES
 
 
@@ -26,8 +26,10 @@ class DropWindow(QWidget):
         self.over = False
 
         settings = QPushButton("Settings")
+        settings.setIcon(font_icon("\uE713", 14, "#D9D6E6"))
         settings.clicked.connect(controller.show_settings)
         hide = QPushButton("Hide to tray")
+        hide.setIcon(font_icon("\uE921", 14, "#D9D6E6"))
         hide.clicked.connect(self.hide)
         top = QHBoxLayout()
         top.addStretch()
@@ -35,6 +37,7 @@ class DropWindow(QWidget):
         bottom = QHBoxLayout()
         bottom.addWidget(settings)
         self.shot = QPushButton("Screenshot")
+        self.shot.setIcon(font_icon("\uE722", 14, "#D9D6E6"))
         self.shot.clicked.connect(controller.take_screenshot)
         bottom.addWidget(self.shot)
         bottom.addStretch()
@@ -108,36 +111,35 @@ class DropWindow(QWidget):
         look = self.frame.look
         card = self.frame.card()
 
-        zone = QRectF(card.left() + 18, card.top() + HEADER + 4, card.width() - 36, card.height() - HEADER - 130)
+        zone = QRectF(card.left() + 18, card.top() + HEADER + 2, card.width() - 36, card.height() - HEADER - 124)
         accent = ACCENT["convert"]
-        fill = QColor(accent) if self.over else QColor(look.segment)
         if self.over:
-            fill.setAlpha(70)
-        edge = QColor(accent) if self.over else QColor(look.text)
-        edge.setAlpha(230 if self.over else 120)
-        pen = QPen(edge, 1.6, Qt.PenStyle.DashLine)
-        pen.setDashPattern([5, 4])
+            fill, edge = QColor(accent), QColor(accent)
+            fill.setAlpha(46)
+            edge.setAlpha(230)
+        else:
+            fill, edge = QColor(255, 255, 255, 7), QColor(255, 255, 255, 52)
+        pen = QPen(edge, 1.2, Qt.PenStyle.DashLine)
+        pen.setDashPattern([4, 4])
         p.setPen(pen)
         p.setBrush(fill)
-        p.drawRoundedRect(zone, 18, 18)
-        size = 54
-        draw_mark(p, QRectF(zone.center().x() - size / 2, zone.top() + 22, size, size))
-        font = QFont(self.font())
-        font.setPixelSize(19)
-        font.setWeight(QFont.Weight.Bold)
-        p.setFont(font)
-        soft_text(p, QRectF(zone.left(), zone.top() + 86, zone.width(), 28), "Drop files here",
-                  look.text, look.text_shadow)
-        font.setPixelSize(12)
-        font.setWeight(QFont.Weight.Medium)
-        p.setFont(font)
-        soft_text(p, QRectF(zone.left(), zone.top() + 114, zone.width(), 20),
-                  "then pick a format on the wheel", look.muted, look.text_shadow)
+        p.drawRoundedRect(zone, 14, 14)
+        size = 52
+        draw_mark(p, QRectF(zone.center().x() - size / 2, zone.top() + 26, size, size))
+        p.setFont(ui_font(18, QFont.Weight.DemiBold))
+        p.setPen(look.text)
+        p.drawText(QRectF(zone.left(), zone.top() + 90, zone.width(), 26), Qt.AlignmentFlag.AlignCenter,
+                   "Drop files here")
+        p.setFont(ui_font(12))
+        p.setPen(look.muted)
+        p.drawText(QRectF(zone.left(), zone.top() + 116, zone.width(), 20), Qt.AlignmentFlag.AlignCenter,
+                   "then pick a format on the wheel")
 
         s = self.controller.settings
         tip = (f"Faster: start dragging any file in File Explorer, then press "
                f"{KEY_NAMES[s.convert_key]} to convert or {KEY_NAMES[s.tools_key]} for tools. "
                f"Let go over a format. Esc cancels.")
-        soft_text(p, QRectF(card.left() + 20, zone.bottom() + 12, card.width() - 40, 46), tip,
-                  look.text, look.text_shadow, Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap)
+        p.setPen(look.muted)
+        p.drawText(QRectF(card.left() + 20, zone.bottom() + 12, card.width() - 40, 46),
+                   Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, tip)
         p.end()

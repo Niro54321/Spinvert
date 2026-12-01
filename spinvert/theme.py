@@ -7,10 +7,47 @@ from dataclasses import dataclass
 from io import BytesIO
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
+from PySide6.QtGui import (QColor, QFont, QFontInfo, QIcon, QLinearGradient, QPainter, QPainterPath, QPainterPathStroker, QPen,
+                           QPixmap)
 
 ACCENT = {"convert": QColor("#7C5CFF"), "tools": QColor("#06B6D4")}
 MARK = [QColor("#7C5CFF"), QColor("#06B6D4"), QColor("#F472B6"), QColor("#34D399")]
+
+# Design tokens. One dark ink glass everywhere, tinted toward the violet accent;
+# the accent marks only the main action and what is selected.
+INK = "#EDEBF5"          # text
+MUTED = "#9C98B0"        # secondary text
+SURFACE = QColor(17, 15, 28, 214)   # laid over the frosted screen behind a window
+FILL = "rgba(255,255,255,0.06)"     # controls at rest
+FILL_HOVER = "rgba(255,255,255,0.11)"
+FILL_DOWN = "rgba(255,255,255,0.04)"
+LINE = "rgba(255,255,255,0.10)"     # hairline edges
+LINE_STRONG = "rgba(255,255,255,0.18)"
+VIOLET = "#7C5CFF"
+VIOLET_HOVER = "#8E73FF"
+VIOLET_SOFT = "rgba(124,92,255,0.20)"
+VIOLET_EDGE = "rgba(150,124,255,0.65)"
+POPUP = "#1C1929"        # menus, lists that open, tooltips
+DANGER = "#FF6B7A"
+RADIUS = 9               # controls
+FONT_FAMILIES = ("Segoe UI Variable Text", "Segoe UI")
+
+
+def ui_font(px: int = 13, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    """The interface font: Segoe UI Variable on Windows 11, Segoe UI before it."""
+    for family in FONT_FAMILIES:
+        font = QFont(family)
+        if QFontInfo(font).family() == family:
+            break
+    font.setPixelSize(px)
+    font.setWeight(weight)
+    return font
+
+
+def icon_font(px: int = 14) -> QFont:
+    font = QFont("Segoe Fluent Icons")
+    font.setPixelSize(px)
+    return font
 
 
 def ring_segment(center: QPointF, r_in: float, r_out: float, start: float, sweep: float) -> QPainterPath:
@@ -79,32 +116,56 @@ class Glass:
     pill: QColor
 
 
-ON_DARK = Glass(tint=QColor(255, 255, 255, 30), sheen=46, rim_top=120, rim_bottom=30,
-                outline=QColor(0, 0, 0, 40), shadow=70,
-                segment=QColor(255, 255, 255, 20), segment_edge=QColor(255, 255, 255, 60),
-                hover=QColor(255, 255, 255, 238), hover_text=QColor("#16161D"),
-                text=QColor(255, 255, 255, 248), text_shadow=QColor(0, 0, 0, 110),
-                muted=QColor(255, 255, 255, 200), hub=QColor(255, 255, 255, 40),
-                pill=QColor(255, 255, 255, 46))
-ON_BRIGHT = Glass(tint=QColor(246, 246, 250, 96), sheen=70, rim_top=230, rim_bottom=90,
-                  outline=QColor(0, 0, 0, 34), shadow=50,
-                  segment=QColor(255, 255, 255, 92), segment_edge=QColor(0, 0, 0, 26),
-                  hover=QColor(22, 22, 30, 225), hover_text=QColor(255, 255, 255),
-                  text=QColor("#17171F"), text_shadow=QColor(255, 255, 255, 120),
-                  muted=QColor(23, 23, 31, 170), hub=QColor(255, 255, 255, 120),
-                  pill=QColor(0, 0, 0, 16))
+ON_DARK = Glass(tint=SURFACE, sheen=10, rim_top=34, rim_bottom=10,
+                outline=QColor(0, 0, 0, 130), shadow=96,
+                segment=QColor(255, 255, 255, 12), segment_edge=QColor(255, 255, 255, 30),
+                hover=QColor(VIOLET), hover_text=QColor("white"),
+                text=QColor(INK), text_shadow=QColor(0, 0, 0, 0),
+                muted=QColor(MUTED), hub=QColor(255, 255, 255, 14),
+                pill=QColor(255, 255, 255, 20))
 
 
 def draw_mark(p: QPainter, rect: QRectF) -> None:
-    """The Spinvert mark: a four-part ring around a dot."""
-    c = rect.center()
-    r = min(rect.width(), rect.height()) / 2
+    """The Spinvert mark: the format wheel on a violet tile, one choice lit."""
+    size = min(rect.width(), rect.height())
+    tile = QRectF(rect.center().x() - size / 2, rect.center().y() - size / 2, size, size)
+    c = tile.center()
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
-    for i, color in enumerate(MARK):
-        p.setBrush(color)
-        p.drawPath(ring_segment(c, r * 0.52, r * 0.98, 90 - i * 90 - 84, 78))
-    p.setBrush(QColor("#F4F4F8"))
-    p.drawEllipse(c, r * 0.26, r * 0.26)
+    radius = size * 0.26
+    fill = QLinearGradient(tile.topLeft(), tile.bottomRight())
+    fill.setColorAt(0.0, QColor("#9B82FF"))
+    fill.setColorAt(0.55, QColor("#7354FA"))
+    fill.setColorAt(1.0, QColor("#4B2BD8"))
+    p.setBrush(fill)
+    p.drawRoundedRect(tile, radius, radius)
+    if size >= 32:  # light along the top edge
+        shine = QLinearGradient(tile.topLeft(), QPointF(tile.left(), tile.top() + size * 0.5))
+        shine.setColorAt(0.0, QColor(255, 255, 255, 46))
+        shine.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.setBrush(shine)
+        p.drawRoundedRect(tile, radius, radius)
+    r_out, r_in = size * 0.33, size * 0.19
+    if size >= 40:
+        gap, rounding = size * 0.035, size * 0.018
+        for i in range(6):
+            angle = 90 - 30 - i * 60  # the lit one sits top right
+            centre = c
+            if i == 0:  # the chosen format steps out of the wheel, as on hover
+                lift = size * 0.035
+                centre = QPointF(c.x() + lift * math.cos(math.radians(angle)),
+                                 c.y() - lift * math.sin(math.radians(angle)))
+            p.setBrush(QColor(255, 255, 255, 255 if i == 0 else 78))
+            p.drawPath(pill_segment(centre, r_in, r_out, angle, 60, gap, rounding))
+    else:  # too small for six parts: a ring with one bright quarter
+        p.setBrush(QColor(255, 255, 255, 105))
+        p.drawPath(annulus(c, r_in, r_out))
+        p.setBrush(QColor("white"))
+        p.drawPath(ring_segment(c, r_in, r_out, 0, 90))
+    p.setBrush(QColor("white"))
+    p.drawEllipse(c, size * 0.085, size * 0.085)
+    p.restore()
 
 
 def app_icon() -> QIcon:
@@ -148,3 +209,16 @@ def thin_pen(color: QColor, width: float = 1.0) -> QPen:
     pen = QPen(color)
     pen.setWidthF(width)
     return pen
+
+
+def glyph_icon(glyph: str, size: int = 16, color: str = "white") -> QIcon:
+    """A Segoe Fluent Icons glyph as an icon for a button."""
+    pm = QPixmap(size + 4, size + 4)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setFont(icon_font(size))
+    p.setPen(QColor(color))
+    p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
+    p.end()
+    return QIcon(pm)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QMessageBox, QPushButton, QSlider, QVBoxLayout)
+                               QLabel, QLineEdit, QMessageBox, QPushButton, QSlider, QVBoxLayout, QWidget)
 
 from spinvert import system
 from spinvert.capture import (ALONE_OK, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, VK_SNAPSHOT, available,
@@ -31,12 +31,13 @@ class ShortcutButton(QPushButton):
            Qt.Key.Key_Meta: MOD_WIN}
     BARE = {*OWN, Qt.Key.Key_AltGr}
 
-    HINT = "click, then press the keys"
+    HINT = "Click it, then press the keys you want."
 
     def __init__(self, hotkey):
         super().__init__()
         self.hotkey = hotkey
         self.note = QLabel(self.HINT)  # what to do, or why a combination can't be used
+        self.note.setProperty("muted", True)
         self.note.setWordWrap(True)
         self.modifiers, self.vk = hotkey.modifiers, hotkey.vk
         self.recording = False
@@ -116,7 +117,7 @@ class SettingsDialog(QDialog):
         s = controller.settings
         self.setWindowTitle("Spinvert settings")
         self.setWindowIcon(app_icon())
-        self.resize(580, 530)
+        self.resize(600, 760)
         self.frame = GlassFrame(self, "Settings")
 
         self.convert_key = self._key_box(s.convert_key)
@@ -163,27 +164,50 @@ class SettingsDialog(QDialog):
         self.sendto = QCheckBox("Add Spinvert to the right-click \"Send to\" menu")
         self.sendto.setChecked(system.sendto_enabled())
         engines = controller.engines
-        engine_label = QLabel("   ".join(f"{label} {'✓' if engines.get(key) else '✗'}"
-                                       for key, label in ENGINE_LABELS))
-        engine_label.setToolTip("Word, PowerPoint and Excel are used for Office to PDF. "
-                                "Without Word, documents still convert to PDF with Spinvert's own writer.")
+        engine_row = QHBoxLayout()
+        engine_row.setSpacing(6)
+        for key, name in ENGINE_LABELS:
+            chip = QLabel(f"{'●' if engines.get(key) else '○'}  {name}")
+            chip.setProperty("chip", True)
+            chip.setProperty("on", bool(engines.get(key)))
+            chip.setToolTip("Found on this PC" if engines.get(key) else "Not found on this PC")
+            engine_row.addWidget(chip)
+        engine_row.addStretch()
+        engines_box = QWidget()
+        engines_box.setLayout(engine_row)
+        engine_row.setContentsMargins(0, 0, 0, 0)
+        engines_box.setToolTip("Word, PowerPoint and Excel are used for Office to PDF. "
+                               "Without Word, documents still convert to PDF with Spinvert's own writer.")
 
-        form = QFormLayout()
-        form.setHorizontalSpacing(16)
-        form.setVerticalSpacing(11)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        form.addRow("Convert wheel key", self.convert_key)
-        form.addRow("Tools wheel key", self.tools_key)
-        form.addRow("", self.explorer_only)
-        form.addRow("Screenshot shortcut", shortcut_row)
-        form.addRow("", self.shortcut.note)
-        form.addRow("Share server", share_row)
-        form.addRow("JPG / WebP quality", quality_row)
-        form.addRow("Video quality", self.video_quality)
-        form.addRow("FFmpeg", ffmpeg_row)
-        form.addRow("", self.startup)
-        form.addRow("", self.sendto)
-        form.addRow("Engines", engine_label)
+        sections = QVBoxLayout()
+        sections.setSpacing(8)
+        for title, rows in (
+                ("Wheels", [("Convert wheel", self.convert_key), ("Tools wheel", self.tools_key),
+                            ("", self.explorer_only)]),
+                ("Screenshots", [("Shortcut", shortcut_row), ("", self.shortcut.note),
+                                 ("Share server", share_row)]),
+                ("Quality", [("JPG and WebP", quality_row), ("Video", self.video_quality)]),
+                ("System", [("FFmpeg", ffmpeg_row), ("", self.startup), ("", self.sendto),
+                            ("Engines", engines_box)])):
+            heading = QLabel(title.upper())
+            heading.setProperty("section", True)
+            sections.addWidget(heading)
+            form = QFormLayout()
+            form.setContentsMargins(14, 12, 14, 12)
+            form.setHorizontalSpacing(16)
+            form.setVerticalSpacing(10)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            for name, field in rows:
+                form.addRow(name, field)
+            for i in range(form.rowCount()):  # the names line up in every section
+                item = form.itemAt(i, QFormLayout.ItemRole.LabelRole)
+                if item is not None and item.widget() is not None:
+                    item.widget().setMinimumWidth(104)
+            box = QWidget()
+            box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            box.setProperty("card", True)
+            box.setLayout(form)
+            sections.addWidget(box)
 
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -202,8 +226,8 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(MARGIN + 18, MARGIN + 10, MARGIN + 18, MARGIN + 16)
         layout.setSpacing(10)
         layout.addLayout(top)
-        layout.addSpacing(6)
-        layout.addLayout(form)
+        layout.addSpacing(10)
+        layout.addLayout(sections)
         layout.addStretch()
         layout.addLayout(bottom)
         self.frame.style_children()

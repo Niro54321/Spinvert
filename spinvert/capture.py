@@ -11,17 +11,30 @@ import ctypes
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontInfo, QFontMetricsF, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 ACCENT = QColor("#7C5CFF")
+DIM = QColor(8, 6, 20, 130)  # over the rest of the screen, tinted toward the accent
+GLASS = QColor(20, 17, 34, 228)  # buttons and labels: dark glass with the same tint
+
+
+def _font(px: int, weight: QFont.Weight) -> QFont:
+    font = QFont("Segoe UI Variable Text")
+    if not QFontInfo(font).exactMatch():
+        font = QFont("Segoe UI")
+    font.setPixelSize(px)
+    font.setWeight(weight)
+    return font
 
 
 class SnipOverlay(QWidget):
     """One frozen screen. Drag to choose an area; a click takes all of it. Then
-    ✓ keeps the choice and ✗ lets the user choose again."""
+    ✓ opens it in the editor, Copy puts it on the clipboard straight away, and
+    ✗ lets the user choose again."""
 
-    BUTTON = 40  # diameter of the ✓ and ✗ buttons
+    BUTTON = 36  # diameter of the ✗, Copy and ✓ buttons (all the same)
+    ORDER = ("no", "copy", "ok")
 
     def __init__(self, screen, shot: QPixmap, done, started=None):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
@@ -30,6 +43,7 @@ class SnipOverlay(QWidget):
         self.start = self.end = None
         self.pending = None  # the chosen area waiting for ✓ or ✗ (None area = whole screen)
         self.waiting = False
+        self.hover = None  # "no", "copy", "ok" or None: the button under the mouse
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMouseTracking(True)
         self.setGeometry(screen.geometry())
@@ -42,27 +56,35 @@ class SnipOverlay(QWidget):
     def reset(self):
         self.start = self.end = self.pending = None
         self.waiting = False
+        self.hover = None
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.update()
 
-    def _buttons(self) -> tuple[QRectF, QRectF]:
-        """Where ✓ and ✗ sit: under the area's bottom-right corner, or above it,
-        or inside it when the area fills the screen."""
-        d, gap = self.BUTTON, 10
-        r = self.pending if self.pending is not None else QRectF(self.rect())
+    def _bar(self) -> QRectF:
+        """The glass capsule that holds the buttons: under the area's bottom-right
+        corner, or above it, or inside it when the area fills the screen."""
+        d, pad, gap, margin, n = self.BUTTON, 6, 6, 12, len(self.ORDER)
+        w, h = n * d + (n - 1) * gap + 2 * pad, d + 2 * pad
         if self.pending is None:  # whole screen: in the middle
-            y, right = self.height() / 2 - d / 2, self.width() / 2 + d + gap / 2
-        else:
-            y = r.bottom() + gap
-            if y + d > self.height():
-                y = r.top() - gap - d
-            if y < 0:
-                y = r.bottom() - gap - d
-            right = r.right()
-        right = min(max(right, 2 * d + gap + 8), self.width() - 8)
-        ok = QRectF(right - d, y, d, d)
-        no = QRectF(right - 2 * d - gap, y, d, d)
-        return ok, no
+            return QRectF(self.width() / 2 - w / 2, self.height() / 2 - h / 2, w, h)
+        r = self.pending
+        y = r.bottom() + margin
+        if y + h > self.height() - 4:
+            y = r.top() - margin - h
+        if y < 4:
+            y = r.bottom() - margin - h
+        x = min(max(r.right() - w, 8.0), self.width() - w - 8)
+        return QRectF(x, y, w, h)
+
+    def _buttons(self) -> dict[str, QRectF]:
+        """✗, Copy and ✓, the same size, side by side in the capsule."""
+        d, pad, gap = self.BUTTON, 6, 6
+        bar = self._bar()
+        return {name: QRectF(bar.left() + pad + i * (d + gap), bar.top() + pad, d, d)
+                for i, name in enumerate(self.ORDER)}
+
+    def _button_at(self, pos: QPointF):
+        return next((name for name, box in self._buttons().items() if box.contains(pos)), None)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -75,70 +97,126 @@ class SnipOverlay(QWidget):
             hole = QPainterPath()
             hole.addRect(r)
             dim = dim.subtracted(hole)
-        p.fillPath(dim, QColor(0, 0, 0, 120))
+        p.fillPath(dim, DIM)
         if not r.isEmpty():
-            p.setPen(QPen(ACCENT, 2))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRect(r)
+            self._frame(p, r)
             ratio = self.shot.width() / max(1, self.width())
             text = f"{round(r.width() * ratio)} × {round(r.height() * ratio)}"
-            self._pill(p, text, QPointF(r.left(), max(0.0, r.top() - 34)))
+            self._pill(p, text, QPointF(r.left(), max(6.0, r.top() - 36)))
         if self.waiting:
-            hint = "✓ or Enter to keep it  •  ✗ or Esc to choose again"
             self._choice(p)
+            hint = [("Enter", "edit"), ("Ctrl+C", "copy"), ("Esc", "choose again")]
         else:
-            hint = "Drag to capture an area  •  Click to capture the whole screen  •  Esc to cancel"
-        self._pill(p, hint, QPointF(self.width() / 2, 24), centred=True)
+            hint = [("Drag", "an area"), ("Click", "whole screen"), ("Esc", "cancel")]
+        self._hint(p, hint)
         p.end()
 
-    def _choice(self, p: QPainter):
-        ok, no = self._buttons()
-        for box, fill in ((ok, QColor(34, 160, 90, 235)), (no, QColor(22, 22, 30, 225))):
-            p.setPen(QPen(QColor(255, 255, 255, 70), 1))
-            p.setBrush(fill)
-            p.drawEllipse(box)
-        pen = QPen(QColor("white"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
+    def _frame(self, p: QPainter, r: QRectF):
+        """A thin accent outline with bolder corner brackets."""
         p.setBrush(Qt.BrushStyle.NoBrush)
-        c, s = ok.center(), ok.width() / 40
-        tick = QPainterPath(QPointF(c.x() - 9 * s, c.y() + 1 * s))
-        tick.lineTo(c.x() - 3 * s, c.y() + 7 * s)
-        tick.lineTo(c.x() + 9 * s, c.y() - 6 * s)
-        p.drawPath(tick)
-        c, k = no.center(), 7 * no.width() / 40
-        p.drawLine(QPointF(c.x() - k, c.y() - k), QPointF(c.x() + k, c.y() + k))
-        p.drawLine(QPointF(c.x() - k, c.y() + k), QPointF(c.x() + k, c.y() - k))
+        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+        p.drawRect(r.adjusted(-1, -1, 1, 1))
+        p.setPen(QPen(ACCENT, 1.5))
+        p.drawRect(r)
+        k = min(18.0, r.width() / 3, r.height() / 3)
+        p.setPen(QPen(ACCENT, 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        for cx, cy, sx, sy in ((r.left(), r.top(), 1, 1), (r.right(), r.top(), -1, 1),
+                               (r.left(), r.bottom(), 1, -1), (r.right(), r.bottom(), -1, -1)):
+            corner = QPainterPath(QPointF(cx + sx * k, cy))
+            corner.lineTo(cx, cy)
+            corner.lineTo(cx, cy + sy * k)
+            p.drawPath(corner)
 
-    def _pill(self, p: QPainter, text: str, at: QPointF, centred: bool = False):
-        font = QFont("Segoe UI")
-        font.setPixelSize(14)
-        font.setBold(True)
-        p.setFont(font)
-        width = p.fontMetrics().horizontalAdvance(text) + 28
-        x = at.x() - width / 2 if centred else at.x()
-        box = QRectF(x, at.y(), width, 28)
+    def _glass(self, p: QPainter, box: QRectF, radius: float):
+        """Tinted dark glass with a soft shadow and a hairline edge."""
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(22, 22, 30, 215))
-        p.drawRoundedRect(box, 14, 14)
-        p.setPen(QColor("white"))
+        for i, alpha in ((6, 18), (3, 30), (1, 40)):
+            p.setBrush(QColor(0, 0, 0, alpha))
+            p.drawRoundedRect(box.adjusted(-i, -i + 3, i, i + 3), radius + i, radius + i)
+        p.setBrush(GLASS)
+        p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+        p.drawRoundedRect(box, radius, radius)
+
+    def _choice(self, p: QPainter):
+        bar = self._bar()
+        self._glass(p, bar, bar.height() / 2)
+        boxes = self._buttons()
+        p.setPen(Qt.PenStyle.NoPen)
+        for name, box in boxes.items():
+            if name == "ok":
+                p.setBrush(ACCENT.lighter(115) if self.hover == "ok" else ACCENT)
+            else:
+                p.setBrush(QColor(255, 255, 255, 46 if self.hover == name else 22))
+            p.drawEllipse(box)
+        p.setPen(QPen(QColor("white"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        k = self.BUTTON * 0.2  # every icon fills the same small square
+        c = boxes["ok"].center()
+        tick = QPainterPath(QPointF(c.x() - k, c.y() + 0.05 * k))
+        tick.lineTo(c.x() - 0.3 * k, c.y() + 0.7 * k)
+        tick.lineTo(c.x() + k, c.y() - 0.65 * k)
+        p.drawPath(tick)
+        c, x = boxes["no"].center(), k * 0.8
+        p.drawLine(QPointF(c.x() - x, c.y() - x), QPointF(c.x() + x, c.y() + x))
+        p.drawLine(QPointF(c.x() - x, c.y() + x), QPointF(c.x() + x, c.y() - x))
+        c, s = boxes["copy"].center(), k * 0.74  # two sheets, one over the other
+        p.setPen(QPen(QColor("white"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.drawRoundedRect(QRectF(c.x() - s * 0.55, c.y() - s * 1.25, s * 1.8, s * 1.9), 2, 2)
+        p.setBrush(QColor(52, 46, 74))
+        p.drawRoundedRect(QRectF(c.x() - s * 1.25, c.y() - s * 0.65, s * 1.8, s * 1.9), 2, 2)
+
+    def _pill(self, p: QPainter, text: str, at: QPointF):
+        p.setFont(_font(12, QFont.Weight.DemiBold))
+        width = p.fontMetrics().horizontalAdvance(text) + 20
+        box = QRectF(at.x(), at.y(), width, 26)
+        self._glass(p, box, 8)
+        p.setPen(QColor(255, 255, 255, 235))
         p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
-    def _keep(self):
-        self.done(self, self.pending)
+    def _hint(self, p: QPainter, parts: list[tuple[str, str]]):
+        """Key caps and what they do, in one glass capsule at the top."""
+        key_font, text_font = _font(12, QFont.Weight.DemiBold), _font(13, QFont.Weight.Normal)
+        km, tm = QFontMetricsF(key_font), QFontMetricsF(text_font)
+        items = [(km.horizontalAdvance(k) + 14, tm.horizontalAdvance(t)) for k, t in parts]
+        gap, sep = 8, 22
+        width = sum(kw + gap + tw for kw, tw in items) + sep * (len(items) - 1) + 32
+        box = QRectF(self.width() / 2 - width / 2, 20, width, 38)
+        self._glass(p, box, 19)
+        x = box.left() + 16
+        for (key, text), (kw, tw) in zip(parts, items):
+            cap = QRectF(x, box.top() + 8, kw, 22)
+            p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+            p.setBrush(QColor(255, 255, 255, 26))
+            p.drawRoundedRect(cap, 6, 6)
+            p.setFont(key_font)
+            p.setPen(QColor("white"))
+            p.drawText(cap, Qt.AlignmentFlag.AlignCenter, key)
+            x += kw + gap
+            p.setFont(text_font)
+            p.setPen(QColor(255, 255, 255, 190))
+            p.drawText(QRectF(x, box.top(), tw + 2, box.height()), Qt.AlignmentFlag.AlignVCenter, text)
+            x += tw + sep
+
+    def _keep(self, action: str = "edit"):
+        self.done(self, self.pending, action)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.RightButton:
             self.done(None, None)
             return
         if self.waiting:
-            ok, no = self._buttons()
-            if ok.contains(e.position()):
+            button = self._button_at(e.position())
+            if button == "ok":
                 self._keep()
                 return
-            if no.contains(e.position()):
-                self.reset()
+            if button == "copy":
+                self._keep("copy")
                 return
-            self.reset()  # pressing anywhere else starts a new area
+            self.reset()  # ✗, or pressing anywhere else, starts a new area
+            if button == "no":
+                return
         if self.started:
             self.started(self)
         self.start = self.end = e.position()
@@ -146,9 +224,11 @@ class SnipOverlay(QWidget):
 
     def mouseMoveEvent(self, e):
         if self.waiting:
-            ok, no = self._buttons()
-            over = ok.contains(e.position()) or no.contains(e.position())
-            self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.CrossCursor)
+            hover = self._button_at(e.position())
+            if hover != self.hover:
+                self.hover = hover
+                self.setCursor(Qt.CursorShape.PointingHandCursor if hover else Qt.CursorShape.CrossCursor)
+                self.update()
         elif self.start is not None:
             self.end = e.position()
             self.update()
@@ -172,13 +252,16 @@ class SnipOverlay(QWidget):
                 self._keep()
             else:
                 self.done(self, None)
+        elif e.matches(QKeySequence.StandardKey.Copy) and self.waiting:
+            self._keep("copy")
 
 
 class Snipper:
-    """Freezes all screens at once and returns the chosen picture to `deliver`."""
+    """Freezes all screens at once and returns the chosen picture to `deliver`
+    (to edit it), or puts it on the clipboard and calls `copied`."""
 
-    def __init__(self, deliver):
-        self.deliver = deliver
+    def __init__(self, deliver, copied=None):
+        self.deliver, self.copied = deliver, copied
         self.overlays = []
 
     def start(self):
@@ -199,7 +282,7 @@ class Snipper:
             if o is not overlay and (o.waiting or o.start is not None):
                 o.reset()
 
-    def _done(self, overlay, rect):
+    def _done(self, overlay, rect, action: str = "edit"):
         image = None
         if overlay is not None:
             shot = overlay.shot
@@ -215,7 +298,12 @@ class Snipper:
             o.deleteLater()
         self.overlays = []
         if image is not None and not image.isNull():
-            QTimer.singleShot(60, lambda: self.deliver(image))
+            if action == "copy":
+                QGuiApplication.clipboard().setImage(image)
+                if self.copied:
+                    QTimer.singleShot(60, self.copied)
+            else:
+                QTimer.singleShot(60, lambda: self.deliver(image))
 
 
 # ------------------------------------------------------------ global hotkey
